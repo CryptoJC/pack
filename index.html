@@ -1,0 +1,351 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Circle Packing App</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            min-height: 100vh;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            padding: 20px;
+            overflow-x: hidden;
+        }
+        
+        .container {
+            background: white;
+            border-radius: 20px;
+            padding: 20px;
+            box-shadow: 0 20px 60px rgba(0,0,0,0.3);
+            max-width: 100%;
+        }
+        
+        h1 {
+            color: #667eea;
+            margin-bottom: 15px;
+            font-size: 24px;
+            text-align: center;
+        }
+        
+        .canvas-wrapper {
+            position: relative;
+            display: inline-block;
+            background: #f8f9fa;
+            border-radius: 10px;
+            overflow: hidden;
+        }
+        
+        canvas {
+            display: block;
+            max-width: 100%;
+            height: auto;
+        }
+        
+        .controls {
+            margin-top: 20px;
+            display: flex;
+            gap: 10px;
+            flex-wrap: wrap;
+            justify-content: center;
+        }
+        
+        button {
+            padding: 12px 24px;
+            font-size: 16px;
+            background: #667eea;
+            color: white;
+            border: none;
+            border-radius: 8px;
+            cursor: pointer;
+            font-weight: 600;
+            transition: all 0.3s;
+            box-shadow: 0 4px 6px rgba(102, 126, 234, 0.3);
+        }
+        
+        button:hover {
+            background: #5568d3;
+            transform: translateY(-2px);
+            box-shadow: 0 6px 12px rgba(102, 126, 234, 0.4);
+        }
+        
+        button:active {
+            transform: translateY(0);
+        }
+        
+        button:disabled {
+            background: #ccc;
+            cursor: not-allowed;
+            transform: none;
+        }
+        
+        .stats {
+            margin-top: 20px;
+            padding: 15px;
+            background: #f8f9fa;
+            border-radius: 10px;
+            text-align: center;
+        }
+        
+        .stat {
+            margin: 5px 0;
+            font-size: 16px;
+            color: #333;
+        }
+        
+        .stat strong {
+            color: #667eea;
+        }
+        
+        @media (max-width: 600px) {
+            .container {
+                padding: 15px;
+            }
+            
+            h1 {
+                font-size: 20px;
+            }
+            
+            button {
+                padding: 10px 20px;
+                font-size: 14px;
+            }
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🎯 Circle Packing Optimizer</h1>
+        
+        <div class="canvas-wrapper">
+            <canvas id="canvas" width="1000" height="1000"></canvas>
+        </div>
+        
+        <div class="controls">
+            <button id="startBtn">Start Packing</button>
+            <button id="resetBtn">Reset</button>
+        </div>
+        
+        <div class="stats">
+            <div class="stat">Total Circles: <strong id="circleCount">0</strong></div>
+            <div class="stat">Current Radius: <strong id="currentRadius">10</strong> px</div>
+            <div class="stat">Status: <strong id="status">Ready</strong></div>
+        </div>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('canvas');
+        const ctx = canvas.getContext('2d');
+        const startBtn = document.getElementById('startBtn');
+        const resetBtn = document.getElementById('resetBtn');
+        const circleCountEl = document.getElementById('circleCount');
+        const currentRadiusEl = document.getElementById('currentRadius');
+        const statusEl = document.getElementById('status');
+        
+        const AREA_SIZE = 1000;
+        const INITIAL_RADIUS = 10;
+        const RADIUS_INCREMENT = 10;
+        const MAX_ATTEMPTS = 5000; // Attempts to place each circle
+        
+        let circles = [];
+        let currentRadius = INITIAL_RADIUS;
+        let isRunning = false;
+        
+        class Circle {
+            constructor(x, y, radius) {
+                this.x = x;
+                this.y = y;
+                this.radius = radius;
+            }
+            
+            draw() {
+                ctx.beginPath();
+                ctx.arc(this.x, this.y, this.radius, 0, Math.PI * 2);
+                ctx.fillStyle = `hsl(${(this.radius * 3) % 360}, 70%, 60%)`;
+                ctx.fill();
+                ctx.strokeStyle = '#333';
+                ctx.lineWidth = 2;
+                ctx.stroke();
+            }
+            
+            overlaps(other) {
+                const dx = this.x - other.x;
+                const dy = this.y - other.y;
+                const distance = Math.sqrt(dx * dx + dy * dy);
+                return distance < (this.radius + other.radius);
+            }
+            
+            isInBounds() {
+                return this.x - this.radius >= 0 &&
+                       this.x + this.radius <= AREA_SIZE &&
+                       this.y - this.radius >= 0 &&
+                       this.y + this.radius <= AREA_SIZE;
+            }
+        }
+        
+        function drawBorder() {
+            ctx.strokeStyle = '#333';
+            ctx.lineWidth = 4;
+            ctx.strokeRect(0, 0, AREA_SIZE, AREA_SIZE);
+        }
+        
+        function clearCanvas() {
+            ctx.fillStyle = 'white';
+            ctx.fillRect(0, 0, AREA_SIZE, AREA_SIZE);
+            drawBorder();
+        }
+        
+        function findBestPosition(radius) {
+            // Try to find the best position using a grid-based approach for optimization
+            const gridSize = radius * 2;
+            const positions = [];
+            
+            // Generate candidate positions on a grid
+            for (let x = radius; x <= AREA_SIZE - radius; x += gridSize / 2) {
+                for (let y = radius; y <= AREA_SIZE - radius; y += gridSize / 2) {
+                    positions.push({x, y});
+                }
+            }
+            
+            // Shuffle positions for randomness
+            for (let i = positions.length - 1; i > 0; i--) {
+                const j = Math.floor(Math.random() * (i + 1));
+                [positions[i], positions[j]] = [positions[j], positions[i]];
+            }
+            
+            // Try each position
+            for (const pos of positions) {
+                const testCircle = new Circle(pos.x, pos.y, radius);
+                
+                if (!testCircle.isInBounds()) continue;
+                
+                let valid = true;
+                for (const circle of circles) {
+                    if (testCircle.overlaps(circle)) {
+                        valid = false;
+                        break;
+                    }
+                }
+                
+                if (valid) {
+                    return testCircle;
+                }
+            }
+            
+            // If grid approach fails, try random positions
+            for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
+                const x = radius + Math.random() * (AREA_SIZE - 2 * radius);
+                const y = radius + Math.random() * (AREA_SIZE - 2 * radius);
+                const testCircle = new Circle(x, y, radius);
+                
+                if (!testCircle.isInBounds()) continue;
+                
+                let valid = true;
+                for (const circle of circles) {
+                    if (testCircle.overlaps(circle)) {
+                        valid = false;
+                        break;
+                    }
+                }
+                
+                if (valid) {
+                    return testCircle;
+                }
+            }
+            
+            return null;
+        }
+        
+        function updateStats() {
+            circleCountEl.textContent = circles.length;
+            currentRadiusEl.textContent = currentRadius;
+        }
+        
+        async function packCircles() {
+            isRunning = true;
+            startBtn.disabled = true;
+            statusEl.textContent = 'Packing...';
+            
+            while (isRunning) {
+                const circle = findBestPosition(currentRadius);
+                
+                if (circle) {
+                    circles.push(circle);
+                    circle.draw();
+                    updateStats();
+                    
+                    // Small delay for visualization
+                    await new Promise(resolve => setTimeout(resolve, 50));
+                    
+                    currentRadius += RADIUS_INCREMENT;
+                } else {
+                    // No space found for current radius, try smaller circles
+                    // by going back and filling gaps
+                    let foundGap = false;
+                    
+                    for (let testRadius = INITIAL_RADIUS; testRadius < currentRadius; testRadius += RADIUS_INCREMENT) {
+                        const gapCircle = findBestPosition(testRadius);
+                        if (gapCircle) {
+                            circles.push(gapCircle);
+                            gapCircle.draw();
+                            updateStats();
+                            await new Promise(resolve => setTimeout(resolve, 50));
+                            foundGap = true;
+                            break;
+                        }
+                    }
+                    
+                    if (!foundGap) {
+                        // No more circles can fit
+                        isRunning = false;
+                        statusEl.textContent = 'Complete!';
+                        startBtn.disabled = false;
+                        break;
+                    }
+                    
+                    currentRadius += RADIUS_INCREMENT;
+                }
+                
+                // Safety check to prevent infinite loops
+                if (currentRadius > AREA_SIZE) {
+                    isRunning = false;
+                    statusEl.textContent = 'Complete!';
+                    startBtn.disabled = false;
+                    break;
+                }
+            }
+        }
+        
+        function reset() {
+            isRunning = false;
+            circles = [];
+            currentRadius = INITIAL_RADIUS;
+            clearCanvas();
+            updateStats();
+            statusEl.textContent = 'Ready';
+            startBtn.disabled = false;
+        }
+        
+        startBtn.addEventListener('click', () => {
+            if (!isRunning) {
+                packCircles();
+            }
+        });
+        
+        resetBtn.addEventListener('click', reset);
+        
+        // Initialize
+        clearCanvas();
+        updateStats();
+    </script>
+</body>
+</html>
